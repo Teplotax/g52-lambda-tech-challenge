@@ -10,6 +10,10 @@ on:
       ref:
         type: string
         default: ""
+      # vazio segue o tfvars; "true" ou "false" força
+      destroy:
+        type: string
+        default: ""
       plan_only:
         type: boolean
         default: false
@@ -86,6 +90,7 @@ jobs:
         run: |
           FUNCTION_NAME=$(grep -E '^function_name\s*=' $TFVARS | awk -F '=' '{gsub(/[" ]/, "", $2); print $2}')
           DESTROY=$(grep -E '^destroy\s*=' $TFVARS | awk -F '=' '{gsub(/[[:space:]]/, "", $2); print $2}')
+          [ -n "${{ inputs.destroy }}" ] && DESTROY="${{ inputs.destroy }}"
           echo "FUNCTION_NAME=$FUNCTION_NAME" >> $GITHUB_OUTPUT
           echo "DESTROY=$DESTROY" >> $GITHUB_OUTPUT
           echo "ENV=${{ inputs.environment }} FUNCTION_NAME=$FUNCTION_NAME DESTROY=$DESTROY"

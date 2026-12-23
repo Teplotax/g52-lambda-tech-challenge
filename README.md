@@ -1,6 +1,6 @@
 # g52-lambda-tech-challenge
 
-Function Serverless (AWS Lambda, Python 3.12) de **autenticação por CPF** do Tech Challenge — Grupo 52.
+Function Serverless (AWS Lambda, Python 3.12) de **autenticação por CPF** do Tech Challenge, Grupo 52.
 
 A função:
 
@@ -68,12 +68,13 @@ sequenceDiagram
     APP-->>C: resposta da API protegida
 ```
 
-```
-                      ┌──────────────── VPC (subnets do RDS) ────────────────┐
-API Gateway ──invoke──▶ Lambda (python3.12) ──5432/TLS──▶ RDS PostgreSQL     │
-                      │   SG lambda + SG g52-rds-tech-challenge-{env}-clients│
-                      └──────────────────────────────────────────────────────┘
-                             └─────────▶ CloudWatch Logs (JSON estruturado)
+```mermaid
+flowchart LR
+    gw["API Gateway"] -- invoke --> fn["Lambda (python3.12)"]
+    subgraph vpc["VPC (subnets do RDS)<br/>SG lambda + SG g52-rds-tech-challenge-{env}-clients"]
+        fn -- "5432/TLS" --> rds[("RDS PostgreSQL")]
+    end
+    fn --> logs["CloudWatch Logs<br/>(JSON estruturado)"]
 ```
 
 A função roda na VPC do RDS para alcançar o banco privado. Essas subnets não têm NAT, então a função não consegue chamar o Secrets Manager em runtime. Por isso a chave privada do JWT e as credenciais do banco chegam por variável de ambiente, que a Lambda guarda criptografada em repouso com KMS. O Terraform lê as credenciais do secret `g52-rds-tech-challenge-<ambiente>/credentials` no deploy. Decisão registrada no [ADR-004](https://github.com/Teplotax/g52-app-tech-challenge/blob/main/docs/arquitetura/adrs/ADR-004-segredos-da-lambda.md).
@@ -91,7 +92,7 @@ A função roda na VPC do RDS para alcançar o banco privado. Essas subnets não
 | `200` | Cliente encontrado e habilitado | `{"access_token": "<jwt>", "token_type": "Bearer", "expires_in": 3600}` |
 | `400` | Corpo inválido ou CPF inválido | `{"message": "CPF inválido", "exceptionType": "BadRequest"}` |
 | `401` | CPF não cadastrado | `{"message": "Cliente não encontrado", "exceptionType": "Unauthorized"}` |
-| `403` | Cliente inativo (`clientes.ativo = false`) ou não habilitado para autenticar por CPF (`tipo_documento` ≠ `CPF`) | `{"message": "...", "exceptionType": "Forbidden"}` |
+| `403` | Cliente inativo (`clientes.ativo = false`) ou não habilitado para autenticar por CPF (`tipo_documento` diferente de `CPF`) | `{"message": "...", "exceptionType": "Forbidden"}` |
 | `503` | Banco indisponível ou não configurado | `{"message": "...", "exceptionType": "ServiceUnavailable"}` |
 
 Os erros seguem o `ErrorMessage` do contrato da API (`g52-api-tech-challenge-v1-ext`).
@@ -225,6 +226,7 @@ feature/** -> develop -> release/vX.X.X -> main
 | `2 - [DEV] Build and Deploy` | Merge em `develop` | Deploy em **dev**: testes (pytest), build do pacote, `terraform apply` (ou `destroy`) e smoke test do JWKS; cria a branch e o PR `release/vX.X.X` |
 | `3 - [HOM] Deploy & Promote` | Merge do PR em `release/**` | Deploy em **hom** e abre o PR da release para `main` |
 | `5 - [PROD] Deploy` | Merge em `main` | Deploy em **prod** |
+| `Deploy manual` | Manual | Deploy ou destroy de um ambiente, sem depender do `destroy` do tfvars |
 | `Deploy` (`deploy.yml`) | Chamado pelos anteriores | Deploy reutilizável, parametrizado por ambiente |
 
 A autenticação com a AWS é feita via **OIDC** com o role `github-actions-terraform-dev`.
@@ -234,10 +236,10 @@ A autenticação com a AWS é feita via **OIDC** com o role `github-actions-terr
 | Ambiente | Branch | Quando sobe | `destroy` padrão | Configuração |
 |---|---|---|---|---|
 | **dev** | `develop` | Push em `develop` | `true` (sobe só quando precisa) | `infra/inventories/dev` (`g52-lambda-auth-dev`, banco `g52-rds-tech-challenge-dev`) |
-| **hom** | `release/*` | Merge do PR `develop` → `release/*` | `false` (fica no ar) | `infra/inventories/hom` (`g52-lambda-auth-hom`, banco `g52-rds-tech-challenge-hom`) |
-| **prod** | `main` | Merge do PR `release/*` → `main` | `true` (ligado só para demonstração) | `infra/inventories/prod` (`g52-lambda-auth-prod`, banco `g52-rds-tech-challenge-prod`) |
+| **hom** | `release/*` | Merge do PR `develop` para `release/*` | `false` (fica no ar) | `infra/inventories/hom` (`g52-lambda-auth-hom`, banco `g52-rds-tech-challenge-hom`) |
+| **prod** | `main` | Merge do PR `release/*` para `main` | `true` (ligado só para demonstração) | `infra/inventories/prod` (`g52-lambda-auth-prod`, banco `g52-rds-tech-challenge-prod`) |
 
-O deploy fica no workflow reutilizável `deploy.yml`, chamado pelos três gatilhos com o ambiente como parâmetro. Cada ambiente usa o ambiente de mesmo nome no GitHub (`Settings → Environments`), com a variável `AWS_ACCOUNT_ID`. O state do Terraform fica no bucket `g52-terraform-state-dev-<account>`, na chave `<ambiente>/...`.
+O deploy fica no workflow reutilizável `deploy.yml`, chamado pelos três gatilhos com o ambiente como parâmetro. Cada ambiente usa o ambiente de mesmo nome no GitHub (`Settings -> Environments`), com a variável `AWS_ACCOUNT_ID`. O state do Terraform fica no bucket `g52-terraform-state-dev-<account>`, na chave `<ambiente>/...`.
 
 A branch `main` é protegida: não aceita push direto, e o merge só acontece por Pull Request.
 
