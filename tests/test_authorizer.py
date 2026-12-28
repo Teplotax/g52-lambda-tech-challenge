@@ -37,7 +37,7 @@ def test_token_admin_libera_todas_as_rotas_do_stage(signing_key, public_key):
     assert statement["Resource"] == [f"{STAGE}/*/*"]
 
 
-def test_token_cliente_libera_so_proprio_cadastro_e_os(signing_key, public_key):
+def test_token_cliente_libera_so_as_rotas_do_cliente(signing_key, public_key):
     result = authorize(f"Bearer {token(signing_key)}", public_key)
 
     statement = result["policyDocument"]["Statement"][0]
@@ -49,6 +49,9 @@ def test_token_cliente_libera_so_proprio_cadastro_e_os(signing_key, public_key):
         f"{STAGE}/GET/ordensDeServico",
         f"{STAGE}/GET/ordensDeServico/*",
         f"{STAGE}/POST/ordensDeServico/*/aprovar",
+        f"{STAGE}/POST/ordensDeServico/*/recusar",
+        f"{STAGE}/GET/orcamentos/*",
+        f"{STAGE}/GET/pagamentos/*",
     ]
     assert result["context"] == {"sub": "1", "roles": "CLIENTE", "cpf": "55563271064"}
 

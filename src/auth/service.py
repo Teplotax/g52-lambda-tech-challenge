@@ -40,7 +40,7 @@ class AuthService:
             return _error(403, "Forbidden", "Cliente inativo")
 
         # cnpj não autentica por cpf
-        if (cliente.tipo_documento or "").upper() != "CPF":
+        if cliente.tipo_documento != "CPF":
             log.warning("Cliente sem permissão para autenticar por CPF", event="auth.cliente_forbidden",
                         clienteId=cliente.id, tipoDocumento=cliente.tipo_documento)
             return _error(403, "Forbidden", "Cliente não habilitado para autenticação por CPF")
@@ -49,8 +49,6 @@ class AuthService:
         return self._token({
             "sub": str(cliente.id),
             "cpf": cpf,
-            "name": cliente.nome_social or cliente.nome,
-            "email": cliente.email,
             "roles": ["CLIENTE"],
         })
 

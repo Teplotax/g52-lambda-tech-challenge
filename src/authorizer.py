@@ -27,6 +27,9 @@ CLIENTE_ROUTES = [
     "GET/ordensDeServico",
     "GET/ordensDeServico/*",
     "POST/ordensDeServico/*/aprovar",
+    "POST/ordensDeServico/*/recusar",
+    "GET/orcamentos/*",
+    "GET/pagamentos/*",
 ]
 
 

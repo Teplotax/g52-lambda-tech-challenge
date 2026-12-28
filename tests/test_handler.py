@@ -38,7 +38,6 @@ def test_emite_token_valido_verificavel_pelo_jwks(service):
                         audience="tech-challenge-api", issuer="g52-lambda-auth")
     assert claims["sub"] == "1"
     assert claims["cpf"] == "55563271064"
-    assert claims["name"] == "Maria Oliveira"
     assert claims["roles"] == ["CLIENTE"]
     assert claims["exp"] - claims["iat"] == 3600
 
@@ -111,7 +110,7 @@ def test_rota_inexistente(service):
     assert status == 404
 
 
-def test_banco_indisponivel_retorna_503(service):
+def test_tabela_indisponivel_retorna_503(service):
     class Broken:
         def find_by_cpf(self, cpf):
             raise DatabaseUnavailable("timeout")

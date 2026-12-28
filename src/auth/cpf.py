@@ -26,3 +26,8 @@ def is_valid_cpf(value):
 
 def mask_cpf(cpf):
     return f"{cpf[:3]}.***.***-{cpf[9:]}" if cpf else None
+
+
+# cpf ou cnpj
+def mask_documento(documento):
+    return f"{documento[:3]}***{documento[-2:]}"
