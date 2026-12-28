@@ -1,24 +1,20 @@
-import os
-import ssl
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from functools import cached_property
 
-import pg8000.native
+# já vem no runtime da lambda, por isso não está no requirements.txt
+import boto3
+from botocore.config import Config
+from botocore.exceptions import BotoCoreError, ClientError
 
-RDS_CA_BUNDLE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "rds-ca-bundle.pem")
-
-_FIND_BY_DOCUMENTO = """
-    SELECT id, nome, nome_social, email, tipo_documento, ativo
-      FROM clientes
-     WHERE documento = :documento
-"""
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+# maior que a retenção da fila (4 dias) mais a da dlq (14)
+_GUARDA_REMOVIDO = timedelta(days=30)
 
 
 @dataclass(frozen=True)
 class Cliente:
     id: int
-    nome: str
-    nome_social: str
-    email: str
     tipo_documento: str
     ativo: bool
 
@@ -27,51 +23,51 @@ class DatabaseUnavailable(Exception):
     pass
 
 
+# projeção dos clientes do OS Service, uma linha por documento
 class ClienteRepository:
-    def __init__(self, settings):
-        self.settings = settings
-        self._conn = None
+    def __init__(self, table_name):
+        self.table_name = table_name
 
-    def _connect(self):
-        if not self.settings.db_host or not self.settings.db_username:
-            raise DatabaseUnavailable("Banco de dados não configurado (DB_HOST/DB_USERNAME)")
-
-        ssl_context = None
-        if self.settings.db_ssl:
-            ssl_context = ssl.create_default_context(cafile=RDS_CA_BUNDLE if os.path.exists(RDS_CA_BUNDLE) else None)
-
-        return pg8000.native.Connection(
-            user=self.settings.db_username,
-            password=self.settings.db_password,
-            host=self.settings.db_host,
-            port=self.settings.db_port,
-            database=self.settings.db_name,
-            ssl_context=ssl_context,
-            timeout=5,
-        )
-
-    def _run(self, sql, **params):
-        # reaproveita a conexão, se caiu tenta de novo uma vez
-        for attempt in range(2):
-            try:
-                if self._conn is None:
-                    self._conn = self._connect()
-                return self._conn.run(sql, **params)
-            except DatabaseUnavailable:
-                raise
-            except Exception as exc:
-                self._close()
-                if attempt == 1:
-                    raise DatabaseUnavailable(str(exc)) from exc
-
-    def _close(self):
-        if self._conn is not None:
-            try:
-                self._conn.close()
-            except Exception:
-                pass
-            self._conn = None
+    @cached_property
+    def _table(self):
+        config = Config(connect_timeout=1, read_timeout=2, retries={"total_max_attempts": 2})
+        return boto3.resource("dynamodb", config=config).Table(self.table_name)
 
     def find_by_cpf(self, cpf):
-        rows = self._run(_FIND_BY_DOCUMENTO, documento=cpf)
-        return Cliente(*rows[0]) if rows else None
+        try:
+            item = self._table.get_item(Key={"documento": cpf}).get("Item")
+        except (BotoCoreError, ClientError) as exc:
+            raise DatabaseUnavailable(str(exc)) from exc
+        if item is None or item.get("removido"):
+            return None
+        return Cliente(int(item["clienteId"]), item["tipoDocumento"], item["ativo"])
+
+    def salvar(self, documento, cliente, ocorrido_em):
+        return self._gravar(documento, ocorrido_em, {
+            "clienteId": cliente.id,
+            "tipoDocumento": cliente.tipo_documento,
+            "ativo": cliente.ativo,
+        })
+
+    # fica marcado em vez de apagar, senão uma atualização atrasada traz o cliente de volta
+    def remover(self, documento, cliente_id, ocorrido_em):
+        return self._gravar(documento, ocorrido_em, {
+            "clienteId": cliente_id,
+            "removido": True,
+            "expiraEm": int((datetime.now(timezone.utc) + _GUARDA_REMOVIDO).timestamp()),
+        })
+
+    # a fila não garante ordem: evento mais antigo que o gravado é ignorado e devolve False
+    def _gravar(self, documento, ocorrido_em, campos):
+        micros = (ocorrido_em - _EPOCH) // timedelta(microseconds=1)
+        try:
+            self._table.put_item(
+                Item={"documento": documento, "ocorridoEm": micros, **campos},
+                ConditionExpression="attribute_not_exists(documento) OR ocorridoEm <= :novo",
+                ExpressionAttributeValues={":novo": micros},
+            )
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+                return False
+            raise
+        return True

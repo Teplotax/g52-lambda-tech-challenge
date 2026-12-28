@@ -48,16 +48,6 @@ variable "jwt_ttl_seconds" {
   default = 3600
 }
 
-# banco, lido do repo g52-infra-rds-tech-challenge
-variable "db_identifier" {
-  type = string
-}
-
-variable "db_ssl" {
-  type    = bool
-  default = true
-}
-
 variable "admin_client_id" {
   type    = string
   default = "g52-oficina-admin"

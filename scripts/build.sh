@@ -20,7 +20,4 @@ pip install \
 cp -r "$ROOT/src/." "$BUILD/"
 find "$BUILD" -type d -name "__pycache__" -prune -exec rm -rf {} +
 
-# ca do rds pra conexão com ssl
-curl -sSfL https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem -o "$BUILD/rds-ca-bundle.pem"
-
 echo "Build gerado em $BUILD"
