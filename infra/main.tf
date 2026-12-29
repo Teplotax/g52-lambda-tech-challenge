@@ -27,24 +27,6 @@ resource "aws_secretsmanager_secret_version" "admin_client" {
   })
 }
 
-# banco vem do repo g52-infra-rds-tech-challenge
-data "aws_db_instance" "this" {
-  db_instance_identifier = var.db_identifier
-}
-
-data "aws_secretsmanager_secret_version" "db" {
-  secret_id = "${var.db_identifier}/credentials"
-}
-
-data "aws_db_subnet_group" "this" {
-  name = data.aws_db_instance.this.db_subnet_group
-}
-
-data "aws_security_group" "rds_clients" {
-  name   = "${var.db_identifier}-clients"
-  vpc_id = data.aws_db_subnet_group.this.vpc_id
-}
-
 data "aws_iam_policy_document" "assume_role" {
   statement {
     actions = ["sts:AssumeRole"]
@@ -63,24 +45,6 @@ resource "aws_iam_role" "lambda" {
 resource "aws_iam_role_policy_attachment" "basic_execution" {
   role       = aws_iam_role.lambda.name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
-}
-
-resource "aws_iam_role_policy_attachment" "vpc_access" {
-  role       = aws_iam_role.lambda.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
-}
-
-resource "aws_security_group" "lambda" {
-  name        = "${var.function_name}-sg"
-  description = "Lambda de autenticacao por CPF"
-  vpc_id      = data.aws_db_subnet_group.this.vpc_id
-
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
 }
 
 # ../build é gerado pelo scripts/build.sh
@@ -107,16 +71,11 @@ resource "aws_lambda_function" "auth" {
   filename         = data.archive_file.lambda.output_path
   source_code_hash = data.archive_file.lambda.output_base64sha256
 
-  # sem nat na vpc, então os segredos vão por env em vez de buscar no secrets manager
+  # segredos por env, ver ADR-004
   environment {
     variables = {
       SERVICE_NAME               = var.function_name
-      DB_HOST                    = data.aws_db_instance.this.address
-      DB_PORT                    = tostring(data.aws_db_instance.this.port)
-      DB_NAME                    = local.db_credentials.dbname
-      DB_USERNAME                = local.db_credentials.username
-      DB_PASSWORD                = local.db_credentials.password
-      DB_SSL                     = tostring(var.db_ssl)
+      CLIENTES_TABLE             = aws_dynamodb_table.clientes.name
       JWT_PRIVATE_KEY_PEM        = tls_private_key.jwt.private_key_pem
       ADMIN_CLIENT_ID            = var.admin_client_id
       ADMIN_CLIENT_SECRET_SHA256 = sha256(random_password.admin_client_secret.result)
@@ -126,17 +85,11 @@ resource "aws_lambda_function" "auth" {
     }
   }
 
-  vpc_config {
-    subnet_ids         = data.aws_db_subnet_group.this.subnet_ids
-    security_group_ids = [aws_security_group.lambda.id, data.aws_security_group.rds_clients.id]
-  }
-
   tags = local.function_tags
 
   depends_on = [
     aws_cloudwatch_log_group.lambda,
     aws_iam_role_policy_attachment.basic_execution,
-    aws_iam_role_policy_attachment.vpc_access,
   ]
 }
 

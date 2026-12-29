@@ -50,8 +50,7 @@ jobs:
     name: Build & Terraform (${{ inputs.environment }})
     needs: Test
     runs-on: ubuntu-latest
-    # lambda na vpc demora pra soltar as enis no destroy
-    timeout-minutes: 45
+    timeout-minutes: 20
     environment: ${{ inputs.environment }}
 
     concurrency:

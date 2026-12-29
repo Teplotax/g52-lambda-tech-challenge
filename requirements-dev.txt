@@ -1,2 +1,4 @@
 -r requirements.txt
 pytest==8.3.4
+boto3==1.45.9
+moto[dynamodb]==5.2.7

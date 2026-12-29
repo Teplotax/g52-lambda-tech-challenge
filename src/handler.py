@@ -1,10 +1,12 @@
 # POST /auth (cpf), POST /auth/token (client_credentials) e GET /.well-known/jwks.json
+# a fila auth-clientes chama a mesma função
 import uuid
 
 from auth.config import Settings
 from auth.http import (error, get_basic_credentials, get_form_body, get_header, get_json_body, get_method,
                        get_path, response)
 from auth.logger import JsonLogger
+from auth.projecao import ProjecaoClientes
 from auth.repository import ClienteRepository, DatabaseUnavailable
 from auth.service import AuthService
 from auth.tokens import load_signing_key
@@ -22,7 +24,7 @@ def _build_service():
             signing_key = load_signing_key(settings.jwt_private_key_pem)
         return signing_key
 
-    return AuthService(settings, ClienteRepository(settings), signing_key_provider, JsonLogger)
+    return AuthService(settings, ClienteRepository(settings.clientes_table), signing_key_provider, JsonLogger)
 
 
 def _get_service():
@@ -33,6 +35,9 @@ def _get_service():
 
 def lambda_handler(event, context, service=None):
     service = service or _get_service()
+    if "Records" in event:
+        return ProjecaoClientes(service.repository, JsonLogger).processar(event["Records"])
+
     correlation_id = get_header(event, "x-correlationid") or str(uuid.uuid4())
     log = JsonLogger(correlationId=correlation_id,
                      requestId=getattr(context, "aws_request_id", None))
@@ -71,7 +76,7 @@ def lambda_handler(event, context, service=None):
         return error(404, "NotFound", "Recurso não encontrado", correlation_id)
 
     except DatabaseUnavailable as exc:
-        log.error("Banco de dados indisponível", event="auth.db_unavailable", error=str(exc))
+        log.error("Tabela de clientes indisponível", event="auth.db_unavailable", error=str(exc))
         return error(503, "ServiceUnavailable", "Serviço temporariamente indisponível", correlation_id)
     except Exception as exc:
         log.error("Erro inesperado", event="auth.unexpected_error", error=str(exc), errorType=type(exc).__name__)

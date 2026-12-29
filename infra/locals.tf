@@ -16,6 +16,4 @@ locals {
   })
 
   authorizer_name = "${var.function_name}-authorizer"
-
-  db_credentials = jsondecode(data.aws_secretsmanager_secret_version.db.secret_string)
 }
